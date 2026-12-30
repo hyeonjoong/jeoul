@@ -9,6 +9,7 @@ import random
 from collections import defaultdict
 from pathlib import Path
 
+from . import __version__
 from .data import KEY, JeoulError, Row, columns
 
 AI_STRATUM = "the AI label"
@@ -82,7 +83,8 @@ def draw(rows: list[Row], n: int, *, strata: list[str], pairs: bool, seed: int, 
         chosen = [r for k in sorted(pools) for r in rng.sample(pools[k], counts[k])]
     rng.shuffle(chosen)
     keys = old | {f"j{i:05d}": [r.item, r.system] for i, r in enumerate(chosen, len(old) + 1)}
-    return {"made_by": "jeoul sample", "strata": strata, "pairs": pairs, "seed": seed, "items": len(rows), "drawn_now": len(chosen),
+    seeds = [*(before.get("seeds", [before["seed"]]) if before else []), seed]
+    return {"made_by": "jeoul sample", "version": __version__, "strata": strata, "pairs": pairs, "seed": seed, "seeds": seeds, "items": len(rows), "drawn_now": len(chosen),
             "fingerprint": fingerprint(rows, AI_STRATUM in strata), "keys": keys}
 
 

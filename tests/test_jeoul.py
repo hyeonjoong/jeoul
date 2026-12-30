@@ -230,6 +230,20 @@ def test_more_labels_is_right_when_tried():
     assert more_labels(small, 100, 10000, "yes", 0.001)["labels_needed"] is None
 
 
+def test_more_labels_for_scores_counts_down_to_the_items_that_are_left():
+    # 10 items, 5 labelled. The judge is a constant, so the corrected mean is the human one and the arithmetic is short.
+    human = ["1", "2", "3", "4", "5"]
+    e = estimates([Row(i, str(i), "", "", "3", human[i] if i < 5 else None) for i in range(10)], None, False)
+    # variance 2.5, t(4) = 2.7764: labels bring 2.5 * (1/5 - 1/10), the items 2.5 / 10
+    near(more_labels(e, 5, 10, None, None)["best_possible"], 2.7764 * math.sqrt(2.5 / 10))
+    # 2.5 * (1/m - 1/10) + 2.5/10 = 2.5/m, so 8 labels give 2.7764 * sqrt(2.5/8)
+    assert more_labels(e, 5, 10, None, 2.7764 * math.sqrt(2.5 / 8) + 1e-4)["labels_needed"] == 8
+    done = estimates([Row(i, str(i), "", "", "3", str(i)) for i in range(10)], None, False)
+    got = more_labels(done, 10, 10, None, None)
+    near(got["best_possible"], got["now"])
+    assert got["labels_needed"] is None
+
+
 # Not a random sample
 
 
@@ -315,6 +329,14 @@ def test_the_way_of_choosing_has_to_be_said(tmp_path, capsys):
     assert code == 0 and "Counted: 'pass'" in out and "corrected by AI label" in out and "which is not proof" in out
 
 
+def test_numbers_shown_anyway_are_not_called_the_ones_to_report(tmp_path, capsys):
+    f = save(tmp_path / "top.csv", [[f"x{i}", 300 - i, 299 - i if i < 60 else ""] for i in range(300)])
+    code, _, err = run(capsys, "report", f, "--chosen", "random")
+    assert code == 1 and "none is given" in err
+    out = run(capsys, "report", f, "--chosen", "random", "--anyway")[1]
+    assert "not to be reported, see the warning" in out and "the one to report" not in out
+
+
 def test_other_ways_get_no_correction(tmp_path, capsys):
     f = make_random(tmp_path)
     code, out, _ = run(capsys, "report", f, "--chosen", "other")
@@ -367,6 +389,31 @@ def test_sample_label_report_and_again(tmp_path, capsys, how):
     code, out, err = run(capsys, "report", f, "--labels", one, "--labels", two, "--plan", tmp_path / "two.plan.json")
     assert code == 0, err
     assert f"{140 if '--pairs' in how else 70} of them also labelled by people" in out
+
+
+def test_seeds_and_version_of_the_draws_are_the_ones_used(tmp_path, capsys):
+    f, truth = answers(tmp_path)
+    one, two = tmp_path / "one.plan.json", tmp_path / "two.plan.json"
+    run(capsys, "sample", f, "--n", 40, "--seed", 4, "--out", tmp_path / "one.csv")
+    run(capsys, "sample", f, "--n", 40, "--seed", 9, "--out", tmp_path / "two.csv", "--after", one)
+    plan = json.loads(two.read_text(encoding="utf-8")) | {"version": "0.0.9"}
+    two.write_text(json.dumps(plan), encoding="utf-8")
+    args = ["report", f, "--labels", fill(tmp_path / "one.csv", one, truth), "--labels", fill(tmp_path / "two.csv", two, truth), "--plan", two]
+    assert "drawn by jeoul (seeds 4 and 9), plan checked" in run(capsys, *args)[1]
+    assert "drawn by jeoul 0.0.9 with seeds 4 and 9." in run(capsys, *args, "--methods")[1]
+
+
+def test_the_sheet_has_one_human_column(tmp_path, capsys):
+    f = save(tmp_path / "a.csv", [[f"x{i}", "pass", "", ""] for i in range(6)], ("item", "ai", "gold", "human"))
+    code, _, err = run(capsys, "sample", f, "--human", "gold", "--n", 3, "--out", tmp_path / "s.csv")
+    assert code == 0, err
+    assert (tmp_path / "s.csv").read_text(encoding="utf-8-sig").splitlines()[0] == "jeoul_key,item,human"
+
+
+def test_one_is_not_taken_for_yes_next_to_two():
+    with pytest.raises(JeoulError, match="Say which label is counted"):
+        kind_of(table([("1", "2", 3), ("2", "1", 3)]), None, None)
+    assert kind_of(table([("1", "0", 3)]), None, None)[2] == "1"
 
 
 def test_skipped_items_are_noticed(tmp_path, capsys):
@@ -543,7 +590,7 @@ def test_runs_as_a_module():
 def test_a_planted_module_in_the_working_folder_is_not_run(tmp_path):
     (tmp_path / "json.py").write_text("raise SystemExit('planted')", encoding="utf-8")
     out = subprocess.run([sys.executable, "-P", "-m", "jeoul", "--version"], cwd=tmp_path, capture_output=True, text=True, encoding="utf-8")
-    assert out.returncode == 0 and out.stdout.strip() == "0.1.0"
+    assert out.returncode == 0 and out.stdout.strip() == "0.1.1"
 
 
 def test_the_example_in_the_readme(capsys):
@@ -555,7 +602,7 @@ def test_the_example_in_the_readme(capsys):
     assert shown.strip() in body
     assert body[body.index("A minus B"):].strip() in readme
     method = run(capsys, "report", ex / "answers.csv", "--labels", ex / "people.csv", "--plan", ex / "people.plan.json", "--methods")[1]
-    assert "People labelled a simple random sample of items, with every system's answer to each: 300 answers, drawn by jeoul 0.1.0 with seed 1." in method
+    assert "People labelled a simple random sample of items, with every system's answer to each: 300 answers, drawn by jeoul with seed 1." in method
     # The invented truth is 60% for both systems. The judge calls A better, the corrected interval does not.
     data = json.loads(run(capsys, "report", ex / "answers.csv", "--labels", ex / "people.csv", "--plan", ex / "people.plan.json", "--json")[1])
     a, c = data["systems"]["A"]["estimates"][0], data["comparisons"][0]

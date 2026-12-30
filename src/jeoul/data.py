@@ -143,7 +143,7 @@ def kind_of(rows: list[Row], asked: str | None, positive: str | None) -> tuple[s
     """The kind of labels, the labels, and which one counts as yes."""
     seen = sorted({r.ai for r in rows} | {r.human for r in rows if r.human is not None})
     numbers = [x for x in seen if number(x) is not None]
-    odd = [x for x in seen if x not in numbers]
+    odd = [x for x in seen if number(x) is None]
     like = [x for x in odd if LIKE_NUMBER.match(x)]
     pos = clean(positive) if positive else None
     if asked is None:
@@ -168,7 +168,8 @@ def kind_of(rows: list[Row], asked: str | None, positive: str | None) -> tuple[s
     if len(seen) > 2:
         raise JeoulError(f"Yes-or-no labels were asked for, but there are {len(seen)}: {', '.join(seen[:8])}.")
     if pos is None:
-        found = [x for x in seen if x in POSITIVE]
+        scores = any((number(x) or 0) > 1 for x in seen)  # 1 means yes next to 0, but not next to 2 or 5
+        found = [x for x in seen if x in POSITIVE and not (x == "1" and scores)]
         if len(found) != 1:
             raise JeoulError(f"Say which label is counted with --positive. The labels are: {', '.join(seen)}. For scores, say --kind numeric.")
         pos = found[0]

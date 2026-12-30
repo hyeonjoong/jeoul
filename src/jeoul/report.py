@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from . import __version__
+from .analyse import REFUSE
 
 LEE = "Lee et al. 2025, arXiv:2511.21140"
 PPI = "Angelopoulos et al. 2023, arXiv:2301.09633"
@@ -32,15 +32,21 @@ def _what(label: str | None) -> str:
     return "Mean score" if label is None else f"Share of '{label}'"
 
 
+def _seeds(c: dict) -> str:
+    """The seed of every draw, because items drawn later can have another one."""
+    seeds = [str(s) for s in dict.fromkeys(c["seeds"])]
+    return f"seed {seeds[0]}" if len(seeds) == 1 else f"seeds {', '.join(seeds[:-1])} and {seeds[-1]}"
+
+
 def how_chosen(r: dict) -> str:
     c = r["chosen"]
     strata = f", separately within {' and '.join(c['strata'])}" if c["strata"] else ""
     if c["how"] == "other":
         return "not at random, as you said"
     if c.get("verified"):
-        return f"at random{strata}, drawn by jeoul (seed {c['seed']}), plan checked"
+        return f"at random{strata}, drawn by jeoul ({_seeds(c)}), plan checked"
     if "drawn" in c:
-        return f"drawn at random{strata} by jeoul (seed {c['seed']}), but some drawn items were passed over"
+        return f"drawn at random{strata} by jeoul ({_seeds(c)}), but some drawn items were passed over"
     check = r.get("random_check", {})
     if check.get("tests") and check["worst"]["p_adjusted"] >= 0.01:
         return f"at random{strata}, as you said. {check['tests']} checks found nothing against it, which is not proof"
@@ -99,10 +105,10 @@ def comparison(c: dict) -> list[str]:
     ]
 
 
-def _estimates(e: dict, kind: str) -> list[str]:
+def _estimates(e: dict, kind: str, suspect: bool) -> list[str]:
     rate = e["label"] is not None
     corrected = "corrected by AI label" if rate else "corrected, tuned PPI"
-    rows = [("AI labels as they are", e["naive"], "leaves out the judge's errors"), ("human labels only", e["human_only"], ""), (corrected, e["corrected"], "the one to report")]
+    rows = [("AI labels as they are", e["naive"], "leaves out the judge's errors"), ("human labels only", e["human_only"], ""), (corrected, e["corrected"], "not to be reported, see the warning" if suspect else "the one to report")]
     if kind != "categories":
         rows.append(("PPI, plain", e["ppi"], ""))
     if kind == "binary":
@@ -126,6 +132,8 @@ def more(m: dict) -> str:
 def text(r: dict) -> str:
     kind = r["kind"]
     rate = kind != "numeric"
+    worst = r.get("random_check", {}).get("worst")
+    suspect = bool(worst and worst["p_adjusted"] < REFUSE)  # shown only because of --anyway
     out = [f"{r['items']:,} items with an AI label, {r['labelled']:,} of them also labelled by people", f"Chosen for people: {how_chosen(r)}"]
     if kind == "binary":
         out.append(f"Counted: '{r['positive']}'")
@@ -138,7 +146,7 @@ def text(r: dict) -> str:
             out += ["The judge on the labelled items only", *_quality(s["quality"], list(zip([None] if kind == "numeric" else [r["positive"]] if kind == "binary" else r["labels"], s["bias"], strict=True)), kind)]
             continue
         for e in s["estimates"]:
-            out += _estimates(e, kind) + [""]
+            out += _estimates(e, kind, suspect) + [""]
         out += ["The judge against people", *_quality(s["quality"], [(e["label"], e["bias"]) for e in s["estimates"]], kind), ""]
         if s["groups"]:
             out.append("By group (corrected, then how far the judge leans)")
@@ -173,7 +181,7 @@ def methods(r: dict) -> str:
         people = f"{done:,} of them, described as a {draw} although a check speaks against it"
     else:
         people = f"a {draw} of {done:,} of them"
-    out = [f"An AI judge labelled all {r['items']:,} items. People labelled {people}" + (f", drawn by jeoul {__version__} with seed {c['seed']}." if "drawn" in c else ".")]
+    out = [f"An AI judge labelled all {r['items']:,} items. People labelled {people}" + (f", drawn by jeoul{' ' + c['version'] if c['version'] else ''} with {_seeds(c)}." if "drawn" in c else ".")]
     if kind == "numeric":
         out.append(f"The mean human score was estimated by prediction-powered inference with a tuned weight ({PPIPP}): the mean of the human sample, plus the weight times the difference between the AI mean of all items and that of the sample. Intervals use Student's t and include the variation of the judge's errors and of the items.")
     else:

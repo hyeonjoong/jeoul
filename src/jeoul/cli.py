@@ -7,7 +7,7 @@ from pathlib import Path
 
 from . import __version__, report
 from .analyse import analyse
-from .data import JeoulError, columns, kind_of, load, number, read_table
+from .data import KEY, JeoulError, columns, kind_of, load, number, read_table
 from .sample import AI_STRATUM, check_plan, draw, read_plan, set_strata, write
 
 
@@ -93,7 +93,7 @@ def _report(a) -> str:
     notes = list(source.pop("notes"))
     if plan:
         drawn, done, in_order = check_plan(plan, rows)
-        chosen |= {"seed": plan["seed"], "drawn": drawn, "verified": done == drawn or in_order}
+        chosen |= {"seeds": plan.get("seeds", [plan["seed"]]), "version": plan.get("version"), "drawn": drawn, "verified": done == drawn or in_order}
         if not chosen["verified"]:
             notes.append(f"{drawn - done} of the {drawn} drawn items have no human label, and they are not simply the last ones on the sheet. If people skipped the hard ones, the rest is no longer a random sample.")
         elif done < drawn:
@@ -124,7 +124,7 @@ def _sample(a) -> str:
     for h in a.hide:
         if h not in columns(table):
             raise JeoulError(f"There is no column '{h}' to hide.")
-    hide = {source["ai"], source["system"], source["human"], *a.hide, *(s for s in names if s != AI_STRATUM)}
+    hide = {source["ai"], source["system"], source["human"], "human", KEY, *a.hide, *(s for s in names if s != AI_STRATUM)}
     if before:
         check_plan(before, rows)
     plan = draw(rows, a.n, strata=names, pairs=a.pairs, seed=a.seed, before=before)

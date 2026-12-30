@@ -91,7 +91,7 @@ def _rate(hits: list[tuple[bool, float]]) -> dict | None:
 
 def quality(rows: list[Row], kind: str, targets: list[str | None]) -> dict:
     """How the judge does against people on the labelled items, weighted back to all items."""
-    trio = [(r.ai, r.human, len(s) / len(_done(s))) for s in _strata(rows) for r in _done(s)]
+    trio = [(r.ai, r.human, len(s) / len(d)) for s in _strata(rows) for d in [_done(s)] for r in d]
     if kind == "numeric":
         a, h, w = [number(x) for x, _, _ in trio], [number(y) for _, y, _ in trio], [k for _, _, k in trio]
         t = math.fsum(w)
@@ -185,8 +185,12 @@ def more_labels(e: dict, n: int, size: int, target: str | None, within: float | 
     if now <= 0:
         return None
     want = within or now / 2
-    falls = max(0.0, now * now - fixed) * n
-    best = math.sqrt(falls / size + fixed)
+    if target is None:  # for scores the part that labels reduce is gone when every item is labelled, see two_phase
+        falls = max(0.0, now * now - fixed) / (1 / n - 1 / size) if n < size else 0.0
+        fixed -= falls / size
+    else:
+        falls = max(0.0, now * now - fixed) * n
+    best = math.sqrt(max(0.0, falls / size + fixed))
     room = want * want - fixed
     out = {"now": now, "wanted": want, "labels_now": n, "labels_needed": None, "best_possible": best, "human_only_would_need": None}
     if room > 0 and (need := math.ceil(falls / room - 1e-9)) <= size:
